@@ -44,6 +44,12 @@ public class AlertController {
         return java.util.Map.of("count", readService.unreadCount());
     }
 
+    @GetMapping("/alerts/unread")
+    @Operation(summary = "Detail des alertes ouvertes non consultees (celles que compte la cloche)")
+    public List<AlertResponse> unread() {
+        return readService.unreadList();
+    }
+
     @PostMapping("/alerts/{id}/read")
     @Operation(summary = "Marquer une alerte comme consultee")
     public org.springframework.http.ResponseEntity<Void> markRead(@PathVariable Long id) {

@@ -2,11 +2,18 @@ package com.sogeco.fleet.modules.alert;
 
 import com.sogeco.fleet.common.exception.ResourceNotFoundException;
 import com.sogeco.fleet.common.security.SecurityUtils;
+import com.sogeco.fleet.modules.alert.dto.AlertResponse;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Etat « consultee » des alertes, propre a chaque utilisateur. Le compteur de la cloche
@@ -39,6 +46,31 @@ public class AlertReadService {
                 .setParameter("cityId", cityId).setParameter("userId", userId)
                 .getSingleResult();
         return n.longValue();
+    }
+
+    /** Les alertes comptees par la cloche, de la plus recente a la plus ancienne (100 au plus), avec leur detail. */
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAuthority('ALERT_READ')")
+    public List<AlertResponse> unreadList() {
+        Long userId = SecurityUtils.currentUserId().orElseThrow();
+        Long cityId = SecurityUtils.currentCityId().orElse(null);
+        @SuppressWarnings("unchecked")
+        List<Number> ids = em.createNativeQuery("""
+                SELECT a.id FROM alerts a
+                LEFT JOIN vehicles v ON v.id = a.vehicle_id
+                WHERE a.status IN %s
+                  AND (CAST(:cityId AS BIGINT) IS NULL OR v.city_id = :cityId)
+                  AND NOT EXISTS (SELECT 1 FROM alert_reads r
+                                  WHERE r.alert_id = a.id AND r.user_id = :userId
+                                    AND r.occurrences >= a.occurrences)
+                ORDER BY a.triggered_at DESC
+                LIMIT 100
+                """.formatted(OPEN))
+                .setParameter("cityId", cityId).setParameter("userId", userId)
+                .getResultList();
+        Map<Long, Alert> byId = alertRepository.findAllById(ids.stream().map(Number::longValue).toList()).stream()
+                .collect(Collectors.toMap(Alert::getId, Function.identity()));
+        return ids.stream().map(n -> byId.get(n.longValue())).filter(Objects::nonNull).map(AlertResponse::from).toList();
     }
 
     @Transactional
